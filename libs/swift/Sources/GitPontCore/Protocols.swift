@@ -26,6 +26,8 @@ public struct GitProviderCapabilities: OptionSet, Sendable {
     public static let treeList = GitProviderCapabilities(rawValue: 1 << 14)
     /// Create and delete repository webhooks.
     public static let webhooks = GitProviderCapabilities(rawValue: 1 << 13)
+    /// Paginated, conditional issue reads (`GitIssueListQuery`).
+    public static let issueList = GitProviderCapabilities(rawValue: 1 << 15)
 }
 
 /// Provider-specific wording for change request objects.
@@ -70,9 +72,14 @@ public protocol GitProvider: Sendable {
     func forkRepository(_ reference: GitRepositoryReference, context: GitProviderRequestContext) async throws -> GitRepository
     func createPullRequest(_ request: GitPullRequestRequest, context: GitProviderRequestContext) async throws -> GitPullRequest
     func findPullRequest(_ query: GitPullRequestQuery, context: GitProviderRequestContext) async throws -> GitPullRequest?
+    /// One page of repository issues. Providers that advertise `.issueList` implement this.
+    func issues(_ query: GitIssueListQuery, context: GitProviderRequestContext) async throws -> GitIssuePage
 }
 
 public extension GitProvider {
+    func issues(_ query: GitIssueListQuery, context: GitProviderRequestContext) async throws -> GitIssuePage {
+        throw GitPontError.unsupportedCapability("issueList")
+    }
     func webURL(for reference: GitFileReference) -> URL? { nil }
 
     func listTree(_ reference: GitFileReference, context: GitProviderRequestContext) async throws -> GitList<GitDirectoryEntry> {

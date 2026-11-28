@@ -54,6 +54,35 @@ struct GitHubProviderTests {
         #expect(requests.first?.headers["Authorization"] == "Bearer secret-token")
     }
 
+    @Test func issueListUsesETagAndExcludesPullRequests() async throws {
+        let client = RecordingHTTPClient(responses: [HTTPResponse(
+            statusCode: 200,
+            headers: ["ETag": "W/\"issues-v1\"", "Link": "<https://api.github.com/repos/owner/repo/issues?state=all&per_page=100&page=2>; rel=\"next\""],
+            body: Data(#"[{"number":7,"title":"Fix board","body":"Details","state":"open","html_url":"https://github.com/owner/repo/issues/7","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-02T00:00:00Z","labels":[{"name":"bug"}],"user":{"login":"octocat"}},{"number":8,"title":"PR","state":"open","html_url":"https://github.com/owner/repo/pull/8","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-02T00:00:00Z","labels":[],"pull_request":{}}]"#.utf8)
+        )])
+        let provider = GitHubProvider(httpClient: client)
+        let page = try await provider.issues(GitIssueListQuery(repository: repositoryReference, etag: "W/\"old\""), context: authenticatedContext)
+
+        #expect(page.items.count == 1)
+        #expect(page.items.first?.id == "owner/repo#7")
+        #expect(page.items.first?.labels == ["bug"])
+        #expect(page.nextPage == 2)
+        #expect(page.etag == "W/\"issues-v1\"")
+        let request = await client.requests.first
+        #expect(request?.headers["If-None-Match"] == "W/\"old\"")
+        #expect(request?.url.path == "/repos/owner/repo/issues")
+    }
+
+    @Test func issueListPreservesCacheOnNotModified() async throws {
+        let client = RecordingHTTPClient(responses: [HTTPResponse(statusCode: 304, headers: ["ETag": "issue-etag"])])
+        let provider = GitHubProvider(httpClient: client)
+        let page = try await provider.issues(GitIssueListQuery(repository: repositoryReference, etag: "old-etag"), context: authenticatedContext)
+
+        #expect(page.notModified)
+        #expect(page.items.isEmpty)
+        #expect(page.etag == "issue-etag")
+    }
+
     @Test func oauthDeviceStartPostsDeviceCodeRequest() async throws {
         let client = RecordingHTTPClient(responses: [
             HTTPResponse(

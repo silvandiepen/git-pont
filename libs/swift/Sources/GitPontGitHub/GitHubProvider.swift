@@ -20,7 +20,8 @@ public struct GitHubProvider: GitProvider, GitAuthenticationProvider {
         .repositoryFork,
         .pullRequestCreate,
         .gitCLICredentials,
-        .branchDelete
+        .branchDelete,
+        .issueList
     ]
     public let changeRequestTerm: GitChangeRequestTerm = .pullRequest
 
@@ -159,6 +160,42 @@ public struct GitHubProvider: GitProvider, GitAuthenticationProvider {
             headers: headers
         )
         return GitList(items: repos.map { $0.repository(instance: .github) }, truncated: repos.count >= 3000)
+    }
+
+    public func issues(_ query: GitIssueListQuery, context: GitProviderRequestContext) async throws -> GitIssuePage {
+        let credential = try context.requiredCredential
+        let reference = query.repository
+        var headers = try authorizationHeaders(for: credential, authMethod: context.connection?.authMethod ?? .personalAccessToken)
+        headers["Accept"] = "application/vnd.github+json"
+        headers["X-GitHub-Api-Version"] = "2022-11-28"
+        if let etag = query.etag { headers["If-None-Match"] = etag }
+        let url = GitProviderInstance.github.apiBaseURL
+            .appendingPathComponent("repos")
+            .appendingPathComponent(reference.namespace)
+            .appendingPathComponent(reference.name)
+            .appendingPathComponent("issues")
+            .gitPontAppendingQuery([
+                URLQueryItem(name: "state", value: "all"),
+                URLQueryItem(name: "per_page", value: String(query.perPage)),
+                URLQueryItem(name: "page", value: String(query.page))
+            ])
+        let response = try await httpClient.send(HTTPRequest(method: "GET", url: url, headers: headers))
+        if response.statusCode == 304 {
+            return GitIssuePage(items: [], etag: response.header("ETag") ?? query.etag, notModified: true)
+        }
+        try validate(response)
+        let dtos = try decoder.decode([GitHubIssueDTO].self, from: response.body)
+        let issues = dtos.compactMap { dto -> GitIssue? in
+            guard dto.pullRequest == nil, let state = GitIssueState(rawValue: dto.state) else { return nil }
+            return GitIssue(repository: reference, number: dto.number, title: dto.title, body: dto.body,
+                            state: state, webURL: dto.htmlURL, createdAt: dto.createdAt, updatedAt: dto.updatedAt,
+                            labels: dto.labels.map(\.name), authorLogin: dto.user?.login)
+        }
+        let nextPage = response.gitPontNextLinkURL.flatMap { link in
+            URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems?
+                .first(where: { $0.name == "page" })?.value.flatMap(Int.init)
+        }
+        return GitIssuePage(items: issues, etag: response.header("ETag"), nextPage: nextPage)
     }
 
     public func repository(_ reference: GitRepositoryReference, context: GitProviderRequestContext) async throws -> GitRepository {
@@ -672,6 +709,30 @@ private struct GitHubOAuthErrorResponse: Decodable {
     enum CodingKeys: String, CodingKey {
         case error
         case errorDescription = "error_description"
+    }
+}
+
+private struct GitHubIssueDTO: Decodable {
+    struct Label: Decodable { var name: String }
+    struct User: Decodable { var login: String }
+
+    var number: Int
+    var title: String
+    var body: String?
+    var state: String
+    var htmlURL: URL
+    var createdAt: Date
+    var updatedAt: Date
+    var labels: [Label]
+    var user: User?
+    var pullRequest: [String: String]?
+
+    enum CodingKeys: String, CodingKey {
+        case number, title, body, state, labels, user
+        case htmlURL = "html_url"
+        case createdAt = "created_at"
+        case updatedAt = "updated_at"
+        case pullRequest = "pull_request"
     }
 }
 

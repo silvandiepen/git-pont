@@ -585,3 +585,71 @@ public struct GitList<Element: Sendable>: Sendable {
         self.truncated = truncated
     }
 }
+
+/// Normalized GitHub issue state. Pull requests are intentionally not represented here.
+public enum GitIssueState: String, Sendable, Codable {
+    case open
+    case closed
+}
+
+/// A repository issue with its provider identity intact.
+public struct GitIssue: Sendable, Equatable, Identifiable {
+    public var repository: GitRepositoryReference
+    public var number: Int
+    public var title: String
+    public var body: String?
+    public var state: GitIssueState
+    public var webURL: URL
+    public var createdAt: Date
+    public var updatedAt: Date
+    public var labels: [String]
+    public var authorLogin: String?
+
+    public var id: String { "\(repository.namespace)/\(repository.name)#\(number)" }
+
+    public init(repository: GitRepositoryReference, number: Int, title: String, body: String?, state: GitIssueState,
+                webURL: URL, createdAt: Date, updatedAt: Date, labels: [String], authorLogin: String?) {
+        self.repository = repository
+        self.number = number
+        self.title = title
+        self.body = body
+        self.state = state
+        self.webURL = webURL
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.labels = labels
+        self.authorLogin = authorLogin
+    }
+}
+
+/// Request for a single page of issues. `etag` enables a conditional read that avoids
+/// downloading unchanged issue data on the next user initiated refresh.
+public struct GitIssueListQuery: Sendable {
+    public var repository: GitRepositoryReference
+    public var page: Int
+    public var perPage: Int
+    public var etag: String?
+
+    public init(repository: GitRepositoryReference, page: Int = 1, perPage: Int = 100, etag: String? = nil) {
+        self.repository = repository
+        self.page = max(1, page)
+        self.perPage = min(max(1, perPage), 100)
+        self.etag = etag
+    }
+}
+
+/// A page and its conditional-request metadata. `notModified` means callers should keep
+/// their cached `items`; it is not an empty issue list.
+public struct GitIssuePage: Sendable, Equatable {
+    public var items: [GitIssue]
+    public var etag: String?
+    public var nextPage: Int?
+    public var notModified: Bool
+
+    public init(items: [GitIssue], etag: String? = nil, nextPage: Int? = nil, notModified: Bool = false) {
+        self.items = items
+        self.etag = etag
+        self.nextPage = nextPage
+        self.notModified = notModified
+    }
+}
