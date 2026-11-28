@@ -263,6 +263,43 @@ struct GitHubProviderTests {
         #expect(body.contains(#""branch":"main""#))
     }
 
+    @Test func blindCommitLooksUpTheBlobBeforeOverwriting() async throws {
+        let client = RecordingHTTPClient(responses: [
+            HTTPResponse(statusCode: 200, body: Data(#"{"type":"file","name":"hello.txt","path":"hello.txt","sha":"old-blob","size":5,"encoding":"none","content":""}"#.utf8)),
+            HTTPResponse(statusCode: 200, body: Data(#"{"content":{"type":"file","name":"hello.txt","path":"hello.txt","sha":"new-blob"},"commit":{"sha":"commit-sha"}}"#.utf8))
+        ])
+        let provider = GitHubProvider(httpClient: client)
+
+        _ = try await provider.commitFile(
+            GitFileChange(reference: fileReference(path: "hello.txt"), content: Data("hello".utf8),
+                          message: "Update hello", targetBranch: "main", allowBlindOverwrite: true),
+            context: authenticatedContext
+        )
+
+        let requests = await client.requests
+        #expect(requests.map(\.method) == ["GET", "PUT"])
+        #expect(requests[0].url.absoluteString == "https://api.github.com/repos/owner/repo/contents/hello.txt?ref=main")
+        #expect(requests[1].bodyString.contains(#""sha":"old-blob""#))
+    }
+
+    @Test func blindCommitCreatesAFileWhenTheLookupFindsNothing() async throws {
+        let client = RecordingHTTPClient(responses: [
+            HTTPResponse(statusCode: 404),
+            HTTPResponse(statusCode: 201, body: Data(#"{"content":{"type":"file","name":"hello.txt","path":"hello.txt","sha":"new-blob"},"commit":{"sha":"commit-sha"}}"#.utf8))
+        ])
+        let provider = GitHubProvider(httpClient: client)
+
+        _ = try await provider.commitFile(
+            GitFileChange(reference: fileReference(path: "hello.txt"), content: Data("hello".utf8),
+                          message: "Create hello", targetBranch: "main", allowBlindOverwrite: true),
+            context: authenticatedContext
+        )
+
+        let requests = await client.requests
+        #expect(requests.map(\.method) == ["GET", "PUT"])
+        #expect(!requests[1].bodyString.contains(#""sha""#))
+    }
+
     @Test func commitFileConflictIncludesReference() async throws {
         let client = RecordingHTTPClient(responses: [
             HTTPResponse(statusCode: 409, body: Data(#"{"message":"Conflict"}"#.utf8))
