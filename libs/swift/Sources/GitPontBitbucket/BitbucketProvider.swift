@@ -359,7 +359,8 @@ public struct BitbucketProvider: GitProvider, GitAuthenticationProvider {
         case 404:
             throw GitPontError.notFound("Bitbucket resource not found")
         case 429:
-            throw GitPontError.rateLimited(retryAfter: response.header("Retry-After").flatMap(TimeInterval.init))
+            throw GitPontError.rateLimited(resetAt: response.header("RateLimit-Reset").flatMap(TimeInterval.init).map(Date.init(timeIntervalSince1970:)),
+                                           retryAfter: response.header("Retry-After").flatMap(TimeInterval.init))
         case 500..<600:
             throw GitPontError.providerUnavailable("Bitbucket returned \(response.statusCode)")
         default:

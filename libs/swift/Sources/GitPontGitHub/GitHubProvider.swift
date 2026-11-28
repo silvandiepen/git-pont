@@ -34,7 +34,7 @@ public struct GitHubProvider: GitProvider, GitAuthenticationProvider {
     private let encoder: JSONEncoder
 
     public init(httpClient: any HTTPClient, oauth: OAuthAppConfig? = nil) {
-        self.httpClient = httpClient
+        self.httpClient = ConditionalHTTPClient(base: httpClient)
         self.oauth = oauth
         self.decoder = JSONDecoder()
         self.decoder.dateDecodingStrategy = .iso8601
@@ -621,7 +621,12 @@ public struct GitHubProvider: GitProvider, GitAuthenticationProvider {
             return
         case 401:
             throw GitPontError.authenticationFailed("GitHub authentication failed")
+        case 403 where response.header("X-RateLimit-Remaining") == "0":
+            throw GitPontError.rateLimited(resetAt: Self.rateLimitReset(response), retryAfter: Self.retryAfter(response))
         case 403:
+            if response.header("Retry-After") != nil {
+                throw GitPontError.rateLimited(resetAt: Self.rateLimitReset(response), retryAfter: Self.retryAfter(response))
+            }
             throw GitPontError.permissionDenied("GitHub permission denied")
         case 404:
             throw GitPontError.notFound("GitHub resource not found")
@@ -635,12 +640,26 @@ public struct GitHubProvider: GitProvider, GitAuthenticationProvider {
                 providerMessage: "GitHub conflict"
             ))
         case 429:
-            throw GitPontError.rateLimited(retryAfter: response.header("Retry-After").flatMap(TimeInterval.init))
+            throw GitPontError.rateLimited(resetAt: Self.rateLimitReset(response), retryAfter: Self.retryAfter(response))
         case 500..<600:
             throw GitPontError.providerUnavailable("GitHub returned \(response.statusCode)")
         default:
             throw GitPontError.invalidProviderResponse("GitHub returned \(response.statusCode)")
         }
+    }
+
+    private static func rateLimitReset(_ response: HTTPResponse) -> Date? {
+        response.header("X-RateLimit-Reset").flatMap(TimeInterval.init).map(Date.init(timeIntervalSince1970:))
+    }
+
+    private static func retryAfter(_ response: HTTPResponse) -> TimeInterval? {
+        guard let raw = response.header("Retry-After") else { return nil }
+        if let seconds = TimeInterval(raw) { return seconds }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss z"
+        return formatter.date(from: raw).map { max(0, $0.timeIntervalSinceNow) }
     }
 }
 

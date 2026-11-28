@@ -1,10 +1,25 @@
 import Foundation
 import Testing
+import Foundation
 import GitPontCore
 @testable import GitPontGitLab
 
 @Suite("GitLabProvider")
 struct GitLabProviderTests {
+    @Test func rateLimit429CarriesRateLimitResetHeader() async throws {
+        let reset = String(Int(Date().addingTimeInterval(600).timeIntervalSince1970))
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [GitLabRecordedResponseURLProtocol.self]
+        GitLabRecordedResponseURLProtocol.response = (429, ["RateLimit-Reset": reset], Data())
+        let provider = GitLabProvider(httpClient: URLSessionHTTPClient(configuration: configuration))
+        do {
+            _ = try await provider.account(instance: .gitLabCloud, credential: GitCredential(accessToken: "test"))
+            Issue.record("Expected rate limit")
+        } catch let GitPontError.rateLimited(resetAt, _) {
+            #expect(resetAt != nil && abs((resetAt?.timeIntervalSince1970 ?? 0) - Double(reset)!) < 2)
+        }
+    }
+
     @Test func customHostsRequireConfiguredInstance() {
         let provider = GitLabProvider(httpClient: MockHTTPClient(), instances: [.gitLabCloud])
         #expect(!provider.canHandle(url: URL(string: "https://gitlab.company.com/group/project")!))
@@ -608,6 +623,20 @@ struct GitLabProviderTests {
         #expect(url?.absoluteString == "https://gitlab.com/group/project/-/blob/main/docs/plan.md")
     }
 
+}
+
+private final class GitLabRecordedResponseURLProtocol: URLProtocol {
+    nonisolated(unsafe) static var response: (Int, [String: String], Data) = (200, [:], Data())
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let (status, headers, body) = Self.response
+        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
 }
 
 private struct MockHTTPClient: HTTPClient {
