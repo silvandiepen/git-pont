@@ -17,6 +17,8 @@ public struct GitHubProvider: GitProvider, GitAuthenticationProvider {
         .directoryList,
         .branchCreate,
         .repositoryCreate,
+        .organizationList,
+        .organizationList,
         .repositoryFork,
         .pullRequestCreate,
         .gitCLICredentials,
@@ -161,6 +163,16 @@ public struct GitHubProvider: GitProvider, GitAuthenticationProvider {
             headers: headers
         )
         return GitList(items: repos.map { $0.repository(instance: .github) }, truncated: repos.count >= 3000)
+    }
+
+    public func organizations(context: GitProviderRequestContext) async throws -> GitList<GitOrganization> {
+        let credential = try context.requiredCredential
+        let organizations: [GitHubOrganizationDTO] = try await paginatedJSON(
+            url: GitProviderInstance.github.apiBaseURL.appendingPathComponent("user/orgs")
+                .gitPontAppendingQuery([URLQueryItem(name: "per_page", value: "100")]),
+            headers: try authorizationHeaders(for: credential, authMethod: context.connection?.authMethod ?? .personalAccessToken)
+        )
+        return GitList(items: organizations.map { GitOrganization(login: $0.login, name: $0.name, avatarURL: $0.avatarURL) }, truncated: organizations.count >= 3000)
     }
 
     public func repository(_ reference: GitRepositoryReference, context: GitProviderRequestContext) async throws -> GitRepository {
@@ -606,6 +618,17 @@ public struct GitHubProvider: GitProvider, GitAuthenticationProvider {
         default:
             throw GitPontError.invalidProviderResponse("GitHub returned \(response.statusCode)")
         }
+    }
+}
+
+private struct GitHubOrganizationDTO: Decodable {
+    var login: String
+    var name: String?
+    var avatarURL: URL?
+
+    enum CodingKeys: String, CodingKey {
+        case login, name
+        case avatarURL = "avatar_url"
     }
 }
 

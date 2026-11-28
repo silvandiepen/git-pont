@@ -158,6 +158,20 @@ public struct GitRepositoryReference: Hashable, Sendable, Codable {
 }
 
 /// Repository metadata including permissions used for submission strategy.
+public struct GitOrganization: Hashable, Sendable, Codable, Identifiable {
+    public var id: String { login }
+    public var login: String
+    public var name: String?
+    public var avatarURL: URL?
+
+    public init(login: String, name: String? = nil, avatarURL: URL? = nil) {
+        self.login = login
+        self.name = name
+        self.avatarURL = avatarURL
+    }
+}
+
+/// Repository metadata including permissions used for submission strategy.
 public struct GitRepository: Hashable, Sendable, Codable {
     public var reference: GitRepositoryReference
     public var description: String?

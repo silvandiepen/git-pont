@@ -481,6 +481,30 @@ struct GitHubProviderTests {
         #expect(body.contains(#""private":true"#))
     }
 
+    @Test func createRepositoryCanTargetAnOrganization() async throws {
+        let client = RecordingHTTPClient(responses: [
+            HTTPResponse(statusCode: 201, body: Data(#"{"name":"new-repo","full_name":"acme/new-repo","private":true,"fork":false,"default_branch":"main","permissions":{"pull":true,"push":true,"admin":true}}"#.utf8))
+        ])
+        let provider = GitHubProvider(httpClient: client)
+        let repository = try await provider.createRepository(
+            GitCreateRepositoryRequest(name: "new-repo", namespace: "acme", isPrivate: true, initializeWithReadme: true),
+            context: authenticatedContext
+        )
+        #expect(repository.reference.namespace == "acme")
+        #expect(await client.requests.first?.url.absoluteString == "https://api.github.com/orgs/acme/repos")
+    }
+
+    @Test func listsOrganizationsFromGitHubEndpoint() async throws {
+        let client = RecordingHTTPClient(responses: [
+            HTTPResponse(statusCode: 200, body: Data(#"[{"login":"acme","name":"Acme Inc.","avatar_url":"https://avatars.example/acme.png"}]"#.utf8))
+        ])
+        let provider = GitHubProvider(httpClient: client)
+        let organizations = try await provider.organizations(context: authenticatedContext)
+        #expect(organizations.items.map(\.login) == ["acme"])
+        #expect(organizations.items.first?.name == "Acme Inc.")
+        #expect(await client.requests.first?.url.path == "/user/orgs")
+    }
+
     @Test func facadeCommitFileResolvesCredentialContext() async throws {
         let client = RecordingHTTPClient(responses: [
             HTTPResponse(

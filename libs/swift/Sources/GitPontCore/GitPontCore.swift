@@ -193,6 +193,17 @@ public final class GitPont: Sendable {
         }
     }
 
+    public func organizations(connectionID: String) async throws -> GitList<GitOrganization> {
+        guard let connection = try await connectionStore.connection(id: connectionID) else {
+            throw GitPontError.missingConnection(.github)
+        }
+        let provider = try provider(for: connection.instance)
+        let context = try await context(for: connection)
+        return try await retryingAuthentication(provider: provider, context: context) {
+            try await provider.organizations(context: $0)
+        }
+    }
+
     public func repository(_ reference: GitRepositoryReference) async throws -> GitRepository {
         let provider = try provider(for: reference.instance)
         let context = try await optionalContext(for: reference.instance)
