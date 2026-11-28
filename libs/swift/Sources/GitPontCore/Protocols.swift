@@ -243,9 +243,18 @@ public struct URLSessionHTTPClient: HTTPClient {
 /// provider decoders, while the network request still benefits from the host's quota rules.
 public actor ConditionalHTTPClient: HTTPClient {
     private let base: any HTTPClient
+    private let capacity: Int
     private var responses: [String: HTTPResponse] = [:]
+    /// Keys oldest first, so the cache stays bounded (file bodies add up on big boards).
+    private var order: [String] = []
 
-    public init(base: any HTTPClient) { self.base = base }
+    public init(base: any HTTPClient, capacity: Int = 1_000) {
+        self.base = base
+        self.capacity = max(1, capacity)
+    }
+
+    /// Number of cached responses (for tests).
+    public var cachedCount: Int { responses.count }
 
     public func send(_ request: HTTPRequest) async throws -> HTTPResponse {
         guard request.method.uppercased() == "GET" else { return try await base.send(request) }
@@ -254,8 +263,18 @@ public actor ConditionalHTTPClient: HTTPClient {
         if let etag = responses[key]?.header("ETag") { conditional.headers["If-None-Match"] = etag }
         let response = try await base.send(conditional)
         if response.statusCode == 304, let cached = responses[key] { return cached }
-        if (200..<300).contains(response.statusCode), response.header("ETag") != nil { responses[key] = response }
+        if (200..<300).contains(response.statusCode), response.header("ETag") != nil { store(response, for: key) }
         return response
+    }
+
+    private func store(_ response: HTTPResponse, for key: String) {
+        if responses.updateValue(response, forKey: key) != nil {
+            order.removeAll { $0 == key }
+        }
+        order.append(key)
+        while order.count > capacity {
+            responses.removeValue(forKey: order.removeFirst())
+        }
     }
 }
 
