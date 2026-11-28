@@ -622,6 +622,9 @@ public struct GitHubProvider: GitProvider, GitAuthenticationProvider {
         case 401:
             throw GitPontError.authenticationFailed("GitHub authentication failed")
         case 403:
+            if response.header("Retry-After") != nil || response.header("X-RateLimit-Remaining") == "0" {
+                throw GitPontError.rateLimited(retryAfter: response.header("Retry-After").flatMap(TimeInterval.init))
+            }
             throw GitPontError.permissionDenied("GitHub permission denied")
         case 404:
             throw GitPontError.notFound("GitHub resource not found")

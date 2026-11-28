@@ -83,6 +83,18 @@ struct GitHubProviderTests {
         #expect(page.etag == "issue-etag")
     }
 
+    @Test func issueListSurfacesPrimaryRateLimit() async throws {
+        let client = RecordingHTTPClient(responses: [HTTPResponse(statusCode: 403, headers: ["X-RateLimit-Remaining": "0"])])
+        let provider = GitHubProvider(httpClient: client)
+
+        do {
+            _ = try await provider.issues(GitIssueListQuery(repository: repositoryReference), context: authenticatedContext)
+            Issue.record("Expected a rate-limit error")
+        } catch GitPontError.rateLimited {
+            #expect(Bool(true))
+        }
+    }
+
     @Test func oauthDeviceStartPostsDeviceCodeRequest() async throws {
         let client = RecordingHTTPClient(responses: [
             HTTPResponse(
