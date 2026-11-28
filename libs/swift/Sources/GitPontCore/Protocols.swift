@@ -26,6 +26,8 @@ public struct GitProviderCapabilities: OptionSet, Sendable {
     public static let treeList = GitProviderCapabilities(rawValue: 1 << 14)
     /// Create and delete repository webhooks.
     public static let webhooks = GitProviderCapabilities(rawValue: 1 << 13)
+    /// List organisations available to the authenticated account.
+    public static let organizationList = GitProviderCapabilities(rawValue: 1 << 16)
 }
 
 /// Provider-specific wording for change request objects.
@@ -48,6 +50,8 @@ public protocol GitProvider: Sendable {
     func parse(url: URL) throws -> GitURLParseResult
     func account(instance: GitProviderInstance, credential: GitCredential) async throws -> GitAccount
     func repositories(context: GitProviderRequestContext) async throws -> GitList<GitRepository>
+    /// Organisations the connected account can create repositories in, when supported.
+    func organizations(context: GitProviderRequestContext) async throws -> GitList<GitOrganization>
     func repository(_ reference: GitRepositoryReference, context: GitProviderRequestContext) async throws -> GitRepository
     func branches(repository: GitRepositoryReference, context: GitProviderRequestContext) async throws -> GitList<GitBranch>
     func readFile(_ reference: GitFileReference, context: GitProviderRequestContext) async throws -> GitRemoteFile
@@ -81,6 +85,9 @@ public protocol GitProvider: Sendable {
 }
 
 public extension GitProvider {
+    func organizations(context: GitProviderRequestContext) async throws -> GitList<GitOrganization> {
+        throw GitPontError.unsupportedCapability("organizations")
+    }
     func webURL(for reference: GitFileReference) -> URL? { nil }
 
     func listTree(_ reference: GitFileReference, context: GitProviderRequestContext) async throws -> GitList<GitDirectoryEntry> {
