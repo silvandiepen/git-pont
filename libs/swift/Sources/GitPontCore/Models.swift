@@ -629,13 +629,22 @@ public struct GitIssueListQuery: Sendable {
     public var page: Int
     public var perPage: Int
     public var etag: String?
+    public var state: GitIssueListState
 
-    public init(repository: GitRepositoryReference, page: Int = 1, perPage: Int = 100, etag: String? = nil) {
+    public init(repository: GitRepositoryReference, page: Int = 1, perPage: Int = 100, etag: String? = nil,
+                state: GitIssueListState = .all) {
         self.repository = repository
         self.page = max(1, page)
         self.perPage = min(max(1, perPage), 100)
         self.etag = etag
+        self.state = state
     }
+}
+
+public enum GitIssueListState: String, Sendable, Codable {
+    case open
+    case closed
+    case all
 }
 
 /// A page and its conditional-request metadata. `notModified` means callers should keep

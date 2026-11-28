@@ -175,7 +175,7 @@ public struct GitHubProvider: GitProvider, GitAuthenticationProvider {
             .appendingPathComponent(reference.name)
             .appendingPathComponent("issues")
             .gitPontAppendingQuery([
-                URLQueryItem(name: "state", value: "all"),
+                URLQueryItem(name: "state", value: query.state.rawValue),
                 URLQueryItem(name: "per_page", value: String(query.perPage)),
                 URLQueryItem(name: "page", value: String(query.page))
             ])
