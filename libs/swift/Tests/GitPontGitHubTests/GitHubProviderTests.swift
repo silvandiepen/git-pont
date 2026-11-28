@@ -626,13 +626,14 @@ struct GitHubProviderTests {
     }
 
     @Test func commitFilesReportsAConflictWhenTheBranchMoved() async throws {
-        let client = RecordingHTTPClient(responses: [
+        let attempt: [HTTPResponse] = [
             HTTPResponse(statusCode: 200, body: Data(#"{"ref":"refs/heads/main","object":{"sha":"head-sha"}}"#.utf8)),
             HTTPResponse(statusCode: 200, body: Data(#"{"sha":"head-sha","tree":{"sha":"base-tree"}}"#.utf8)),
             HTTPResponse(statusCode: 201, body: Data(#"{"sha":"new-tree"}"#.utf8)),
             HTTPResponse(statusCode: 201, body: Data(#"{"sha":"new-commit","tree":{"sha":"new-tree"}}"#.utf8)),
             HTTPResponse(statusCode: 422, body: Data(#"{"message":"Update is not a fast forward"}"#.utf8))
-        ])
+        ]
+        let client = RecordingHTTPClient(responses: attempt + attempt + attempt)
         let provider = GitHubProvider(httpClient: client)
 
         do {
@@ -641,8 +642,39 @@ struct GitHubProviderTests {
                 context: authenticatedContext
             )
             Issue.record("Expected a conflict")
-        } catch GitPontError.conflict {
+        } catch let GitPontError.providerUnavailable(message) {
+            #expect(message.contains("branch kept moving"))
         }
+        #expect(await client.requests.count == 15, "three failed ref updates is the retry limit")
+    }
+
+    @Test func commitFilesRebuildsOnTheNewBranchHeadAfterOneNonFastForward() async throws {
+        let client = RecordingHTTPClient(responses: [
+            HTTPResponse(statusCode: 200, body: Data(#"{"ref":"refs/heads/main","object":{"sha":"old-head"}}"#.utf8)),
+            HTTPResponse(statusCode: 200, body: Data(#"{"sha":"old-head","tree":{"sha":"old-tree"}}"#.utf8)),
+            HTTPResponse(statusCode: 201, body: Data(#"{"sha":"abandoned-tree"}"#.utf8)),
+            HTTPResponse(statusCode: 201, body: Data(#"{"sha":"abandoned-commit","tree":{"sha":"abandoned-tree"}}"#.utf8)),
+            HTTPResponse(statusCode: 422, body: Data(#"{"message":"Update is not a fast forward"}"#.utf8)),
+            HTTPResponse(statusCode: 200, body: Data(#"{"ref":"refs/heads/main","object":{"sha":"new-head"}}"#.utf8)),
+            HTTPResponse(statusCode: 200, body: Data(#"{"sha":"new-head","tree":{"sha":"new-base-tree"}}"#.utf8)),
+            HTTPResponse(statusCode: 201, body: Data(#"{"sha":"new-tree"}"#.utf8)),
+            HTTPResponse(statusCode: 201, body: Data(#"{"sha":"landed-commit","tree":{"sha":"new-tree"}}"#.utf8)),
+            HTTPResponse(statusCode: 200, body: Data(#"{"ref":"refs/heads/main","object":{"sha":"landed-commit"}}"#.utf8))
+        ])
+        let provider = GitHubProvider(httpClient: client)
+
+        let result = try await provider.commitFiles(
+            GitMultiFileCommit(repository: repositoryReference, branch: "main", message: "Change", operations: [.write("a.md", Data("a".utf8))]),
+            context: authenticatedContext
+        )
+
+        #expect(result.commitSHA == "landed-commit")
+        let requests = await client.requests
+        #expect(requests.count == 10)
+        #expect(requests[1].url.lastPathComponent == "old-head")
+        #expect(requests[6].url.lastPathComponent == "new-head")
+        #expect(requests[7].bodyString.contains(#""base_tree":"new-base-tree""#))
+        #expect(requests[8].bodyString.contains(#""parents":["new-head"]"#))
     }
 
     @Test func commitFilesRejectsTheSamePathTwice() async throws {

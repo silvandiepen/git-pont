@@ -1064,6 +1064,13 @@ extension GitHubProvider {
             .appendingPathComponent(commit.repository.name)
             .appendingPathComponent("git")
 
+        // A ref update can lose a race after the tree and commit have been created.
+        // Rebuild from the new head a bounded number of times; the abandoned commit is
+        // unreachable and only the successful ref update lands on the branch.
+        return try await GitConflictRetry.run(
+            maximumAttempts: 3,
+            exhaustedMessage: "The branch kept moving while the commit was being written. Try again."
+        ) { _ in
         let head: GitHubRefDTO = try await sendJSON(HTTPRequest(
             method: "GET",
             url: gitRefURL(for: commit.repository, ref: "heads/\(commit.branch)"),
@@ -1121,6 +1128,7 @@ extension GitHubProvider {
             body: try JSONSerialization.data(withJSONObject: ["sha": created.sha, "force": false], options: [.sortedKeys])
         ))
         return GitCommitResult(commitSHA: created.sha, branch: commit.branch, newVersion: nil, webURL: created.htmlURL)
+        }
     }
 }
 
