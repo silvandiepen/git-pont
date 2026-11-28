@@ -28,6 +28,8 @@ public struct GitProviderCapabilities: OptionSet, Sendable {
     public static let webhooks = GitProviderCapabilities(rawValue: 1 << 13)
     /// List organisations available to the authenticated account.
     public static let organizationList = GitProviderCapabilities(rawValue: 1 << 16)
+    /// List repository issues one page at a time.
+    public static let issueList = GitProviderCapabilities(rawValue: 1 << 17)
 }
 
 /// Provider-specific wording for change request objects.
@@ -82,9 +84,15 @@ public protocol GitProvider: Sendable {
     /// Pull or merge requests, newest first. `truncated` is set when there is another page.
     /// Providers that can advertise `.pullRequestList`.
     func pullRequests(_ query: GitPullRequestListQuery, context: GitProviderRequestContext) async throws -> GitList<GitPullRequest>
+    /// One page of repository issues. Providers that advertise .issueList implement this.
+    func issues(_ query: GitIssueListQuery, context: GitProviderRequestContext) async throws -> GitIssuePage
 }
 
 public extension GitProvider {
+    func issues(_ query: GitIssueListQuery, context: GitProviderRequestContext) async throws -> GitIssuePage {
+        throw GitPontError.unsupportedCapability("issueList")
+    }
+
     func organizations(context: GitProviderRequestContext) async throws -> GitList<GitOrganization> {
         throw GitPontError.unsupportedCapability("organizations")
     }

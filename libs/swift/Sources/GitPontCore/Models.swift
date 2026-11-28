@@ -649,3 +649,72 @@ public struct GitList<Element: Sendable>: Sendable {
         self.truncated = truncated
     }
 }
+
+/// Normalized repository issue state. Pull requests are intentionally not represented here.
+public enum GitIssueState: String, Sendable, Codable {
+    case open
+    case closed
+}
+
+/// A repository issue with its provider identity intact.
+public struct GitIssue: Sendable, Codable, Equatable, Identifiable {
+    public var repository: GitRepositoryReference
+    public var number: Int
+    public var title: String
+    public var body: String?
+    public var state: GitIssueState
+    public var webURL: URL
+    public var createdAt: Date
+    public var updatedAt: Date
+    public var labels: [String]
+    public var authorLogin: String?
+
+    public var id: String { "\(repository.namespace)/\(repository.name)#\(number)" }
+
+    public init(repository: GitRepositoryReference, number: Int, title: String, body: String?, state: GitIssueState,
+                webURL: URL, createdAt: Date, updatedAt: Date, labels: [String], authorLogin: String?) {
+        self.repository = repository
+        self.number = number
+        self.title = title
+        self.body = body
+        self.state = state
+        self.webURL = webURL
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.labels = labels
+        self.authorLogin = authorLogin
+    }
+}
+
+/// Request for a single page of repository issues.
+public struct GitIssueListQuery: Sendable {
+    public var repository: GitRepositoryReference
+    public var page: Int
+    public var perPage: Int
+    public var state: GitIssueListState
+
+    public init(repository: GitRepositoryReference, page: Int = 1, perPage: Int = 100,
+                state: GitIssueListState = .all) {
+        self.repository = repository
+        self.page = max(1, page)
+        self.perPage = min(max(1, perPage), 100)
+        self.state = state
+    }
+}
+
+public enum GitIssueListState: String, Sendable, Codable {
+    case open
+    case closed
+    case all
+}
+
+/// One page of issues, with the next page number when available.
+public struct GitIssuePage: Sendable, Codable, Equatable {
+    public var items: [GitIssue]
+    public var nextPage: Int?
+
+    public init(items: [GitIssue], nextPage: Int? = nil) {
+        self.items = items
+        self.nextPage = nextPage
+    }
+}
