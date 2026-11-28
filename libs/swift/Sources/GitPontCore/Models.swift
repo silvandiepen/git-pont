@@ -593,7 +593,7 @@ public enum GitIssueState: String, Sendable, Codable {
 }
 
 /// A repository issue with its provider identity intact.
-public struct GitIssue: Sendable, Equatable, Identifiable {
+public struct GitIssue: Sendable, Codable, Equatable, Identifiable {
     public var repository: GitRepositoryReference
     public var number: Int
     public var title: String
@@ -640,7 +640,7 @@ public struct GitIssueListQuery: Sendable {
 
 /// A page and its conditional-request metadata. `notModified` means callers should keep
 /// their cached `items`; it is not an empty issue list.
-public struct GitIssuePage: Sendable, Equatable {
+public struct GitIssuePage: Sendable, Codable, Equatable {
     public var items: [GitIssue]
     public var etag: String?
     public var nextPage: Int?
