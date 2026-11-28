@@ -16,7 +16,7 @@ public struct GitLabProvider: GitProvider, GitAuthenticationProvider {
     private let encoder: JSONEncoder
 
     public init(httpClient: any HTTPClient, instances: [GitProviderInstance] = [.gitLabCloud], oauth: OAuthAppConfig? = nil) {
-        self.httpClient = httpClient
+        self.httpClient = ConditionalHTTPClient(base: httpClient)
         self.instances = instances
         self.oauth = oauth
         self.decoder = JSONDecoder()
@@ -567,17 +567,36 @@ public struct GitLabProvider: GitProvider, GitAuthenticationProvider {
             ))
         case 401:
             throw GitPontError.authenticationFailed("GitLab authentication failed")
+        case 403 where response.header("RateLimit-Remaining") == "0":
+            throw GitPontError.rateLimited(resetAt: Self.rateLimitReset(response), retryAfter: Self.retryAfter(response))
         case 403:
+            if response.header("Retry-After") != nil {
+                throw GitPontError.rateLimited(resetAt: Self.rateLimitReset(response), retryAfter: Self.retryAfter(response))
+            }
             throw GitPontError.permissionDenied("GitLab permission denied")
         case 404:
             throw GitPontError.notFound("GitLab resource not found")
         case 429:
-            throw GitPontError.rateLimited(retryAfter: response.header("Retry-After").flatMap(TimeInterval.init))
+            throw GitPontError.rateLimited(resetAt: Self.rateLimitReset(response), retryAfter: Self.retryAfter(response))
         case 500..<600:
             throw GitPontError.providerUnavailable("GitLab returned \(response.statusCode)")
         default:
             throw GitPontError.invalidProviderResponse("GitLab returned \(response.statusCode)")
         }
+    }
+
+    private static func rateLimitReset(_ response: HTTPResponse) -> Date? {
+        response.header("RateLimit-Reset").flatMap(TimeInterval.init).map(Date.init(timeIntervalSince1970:))
+    }
+
+    private static func retryAfter(_ response: HTTPResponse) -> TimeInterval? {
+        guard let raw = response.header("Retry-After") else { return nil }
+        if let seconds = TimeInterval(raw) { return seconds }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss z"
+        return formatter.date(from: raw).map { max(0, $0.timeIntervalSinceNow) }
     }
 }
 

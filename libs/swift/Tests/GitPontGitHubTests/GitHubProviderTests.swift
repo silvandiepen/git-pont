@@ -1,10 +1,38 @@
 import Foundation
 import Testing
+import Foundation
 import GitPontCore
 @testable import GitPontGitHub
 
-@Suite("GitHubProvider")
+@Suite("GitHubProvider", .serialized)
 struct GitHubProviderTests {
+    @Test func primaryRateLimit403CarriesResetFromHTTPHeaders() async throws {
+        let reset = String(Int(Date().addingTimeInterval(900).timeIntervalSince1970))
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [RecordedResponseURLProtocol.self]
+        RecordedResponseURLProtocol.response = (403, ["X-RateLimit-Remaining": "0", "X-RateLimit-Reset": reset], Data())
+        let provider = GitHubProvider(httpClient: URLSessionHTTPClient(configuration: configuration))
+        do {
+            _ = try await provider.account(instance: .github, credential: GitCredential(accessToken: "test"))
+            Issue.record("Expected rate limit")
+        } catch let GitPontError.rateLimited(resetAt, _) {
+            #expect(resetAt != nil && abs((resetAt?.timeIntervalSince1970 ?? 0) - Double(reset)!) < 2)
+        }
+    }
+
+    @Test func conditionalGetSendsETagAndUsesCachedBodyFor304() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [RecordedResponseURLProtocol.self]
+        let protocolType = RecordedResponseURLProtocol.self
+        protocolType.response = (200, ["ETag": "\"board-v1\""], Data(#"{"id":1,"login":"octocat"}"#.utf8))
+        let provider = GitHubProvider(httpClient: URLSessionHTTPClient(configuration: configuration))
+        _ = try await provider.account(instance: .github, credential: GitCredential(accessToken: "test"))
+        protocolType.response = (304, [:], Data())
+        let account = try await provider.account(instance: .github, credential: GitCredential(accessToken: "test"))
+        #expect(account.login == "octocat")
+        #expect(protocolType.lastIfNoneMatch == "\"board-v1\"")
+    }
+
     @Test func parsesRepositoryURL() throws {
         let provider = GitHubProvider(httpClient: MockHTTPClient())
         let result = try provider.parse(url: URL(string: "https://github.com/owner/repo.git")!)
@@ -867,6 +895,22 @@ struct GitHubProviderTests {
         #expect(url?.absoluteString == "https://github.com/owner/repo/blob/feature/x/docs/My%20Plan.md")
     }
 
+}
+
+private final class RecordedResponseURLProtocol: URLProtocol {
+    nonisolated(unsafe) static var response: (Int, [String: String], Data) = (200, [:], Data())
+    nonisolated(unsafe) static var lastIfNoneMatch: String?
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        Self.lastIfNoneMatch = request.value(forHTTPHeaderField: "If-None-Match")
+        let (status, headers, body) = Self.response
+        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
 }
 
 private struct MockHTTPClient: HTTPClient {

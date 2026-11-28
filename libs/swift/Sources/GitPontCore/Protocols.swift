@@ -210,7 +210,11 @@ public protocol HTTPClient: Sendable {
 
 /// URLSession-backed HTTP client for app and opt-in live integration use.
 public struct URLSessionHTTPClient: HTTPClient {
-    public init() {}
+    private let session: URLSession
+
+    public init(configuration: URLSessionConfiguration = .default) {
+        self.session = URLSession(configuration: configuration)
+    }
 
     public func send(_ request: HTTPRequest) async throws -> HTTPResponse {
         var urlRequest = URLRequest(url: request.url)
@@ -220,7 +224,7 @@ public struct URLSessionHTTPClient: HTTPClient {
             urlRequest.setValue(value, forHTTPHeaderField: name)
         }
 
-        let (data, response) = try await URLSession.shared.data(for: urlRequest)
+        let (data, response) = try await session.data(for: urlRequest)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw GitPontError.invalidProviderResponse("Response was not HTTP")
         }
@@ -232,6 +236,26 @@ public struct URLSessionHTTPClient: HTTPClient {
         }
 
         return HTTPResponse(statusCode: httpResponse.statusCode, headers: headers, body: data)
+    }
+}
+
+/// Revalidates cached GET responses with ETag. A 304 is returned as the cached body to
+/// provider decoders, while the network request still benefits from the host's quota rules.
+public actor ConditionalHTTPClient: HTTPClient {
+    private let base: any HTTPClient
+    private var responses: [String: HTTPResponse] = [:]
+
+    public init(base: any HTTPClient) { self.base = base }
+
+    public func send(_ request: HTTPRequest) async throws -> HTTPResponse {
+        guard request.method.uppercased() == "GET" else { return try await base.send(request) }
+        let key = request.url.absoluteString
+        var conditional = request
+        if let etag = responses[key]?.header("ETag") { conditional.headers["If-None-Match"] = etag }
+        let response = try await base.send(conditional)
+        if response.statusCode == 304, let cached = responses[key] { return cached }
+        if (200..<300).contains(response.statusCode), response.header("ETag") != nil { responses[key] = response }
+        return response
     }
 }
 

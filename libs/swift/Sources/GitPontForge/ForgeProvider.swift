@@ -572,7 +572,8 @@ public struct ForgeProvider: GitProvider, GitAuthenticationProvider {
                 providerMessage: "Forge conflict"
             ))
         case 429:
-            throw GitPontError.rateLimited(retryAfter: response.header("Retry-After").flatMap(TimeInterval.init))
+            throw GitPontError.rateLimited(resetAt: response.header("RateLimit-Reset").flatMap(TimeInterval.init).map(Date.init(timeIntervalSince1970:)),
+                                           retryAfter: response.header("Retry-After").flatMap(TimeInterval.init))
         case 500..<600:
             throw GitPontError.providerUnavailable("Forge returned \(response.statusCode)")
         default:

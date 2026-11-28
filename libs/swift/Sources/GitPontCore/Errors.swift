@@ -12,7 +12,7 @@ public enum GitPontError: Error, Sendable {
     case notFound(String)
     case conflict(GitConflict)
     case fileTooLarge(size: Int?, limit: Int)
-    case rateLimited(retryAfter: TimeInterval?)
+    case rateLimited(resetAt: Date?, retryAfter: TimeInterval?)
     case providerUnavailable(String)
     case unsupportedCapability(String)
     case invalidProviderResponse(String)
