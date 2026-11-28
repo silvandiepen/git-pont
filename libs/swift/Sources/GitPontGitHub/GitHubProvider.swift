@@ -256,10 +256,33 @@ public struct GitHubProvider: GitProvider, GitAuthenticationProvider {
     public func commitFile(_ change: GitFileChange, context: GitProviderRequestContext) async throws -> GitCommitResult {
         let connection = try context.requiredConnection
         _ = try context.requiredCredential
+        let sha: String?
+        if let known = change.expectedVersion?.githubSHA {
+            sha = known
+        } else if change.allowBlindOverwrite {
+            do {
+                let current: GitHubContentDTO = try await sendJSON(HTTPRequest(
+                    method: "GET",
+                    url: contentsURL(for: change.reference.repository, path: change.reference.path).gitPontAppendingQuery([
+                        URLQueryItem(name: "ref", value: change.targetBranch)
+                    ]),
+                    headers: try headers(for: context)
+                ))
+                guard let found = current.sha else {
+                    throw GitPontError.invalidProviderResponse("GitHub did not name the file's blob")
+                }
+                sha = found
+            } catch GitPontError.notFound {
+                // A missing file needs no blob SHA; the following PUT creates it.
+                sha = nil
+            }
+        } else {
+            sha = nil
+        }
         let payload = GitHubContentWriteRequest(
             message: change.message,
             content: change.content.base64EncodedString(),
-            sha: change.expectedVersion?.githubSHA,
+            sha: sha,
             branch: change.targetBranch,
             committer: gitHubIdentity(name: change.authorName, email: change.authorEmail),
             author: gitHubIdentity(name: change.authorName, email: change.authorEmail)
