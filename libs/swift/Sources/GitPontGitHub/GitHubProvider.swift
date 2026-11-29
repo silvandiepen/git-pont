@@ -1546,7 +1546,10 @@ private struct GitHubIssueDTO: Decodable {
     var updatedAt: Date
     var labels: [Label]
     var user: User?
-    var pullRequest: [String: String]?
+    /// Present (with URLs and a nullable `merged_at`) only on pull requests; its contents aren't needed.
+    var pullRequest: PullRequestMarker?
+
+    struct PullRequestMarker: Decodable {}
 
     enum CodingKeys: String, CodingKey {
         case number, title, body, state, labels, user
