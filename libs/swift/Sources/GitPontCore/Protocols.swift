@@ -24,6 +24,9 @@ public struct GitProviderCapabilities: OptionSet, Sendable {
     public static let directoryTextRead = GitProviderCapabilities(rawValue: 1 << 12)
     /// Everything under a directory, at any depth, in one request (`listTree`).
     public static let treeList = GitProviderCapabilities(rawValue: 1 << 14)
+    /// The commit a branch points at, and one file's content by its blob id (`headCommit`,
+    /// `readBlob`). With `listTree` at a commit, a repository can be read from one snapshot.
+    public static let snapshotRead = GitProviderCapabilities(rawValue: 1 << 18)
     /// Create and delete repository webhooks.
     public static let webhooks = GitProviderCapabilities(rawValue: 1 << 13)
     /// List organisations available to the authenticated account.
@@ -64,6 +67,11 @@ public protocol GitProvider: Sendable {
     /// Every file and directory under a directory, at any depth. Paths are repository paths.
     /// `truncated` is set when the provider cut the answer short.
     func listTree(_ reference: GitFileReference, context: GitProviderRequestContext) async throws -> GitList<GitDirectoryEntry>
+    /// The id of the commit a branch points at now. Providers that can advertise `.snapshotRead`.
+    func headCommit(repository: GitRepositoryReference, branch: String, context: GitProviderRequestContext) async throws -> String
+    /// A file's bytes by blob id (`GitDirectoryEntry.id`). An id names its content for good, so
+    /// the answer never changes and can be kept for as long as wanted.
+    func readBlob(id: String, repository: GitRepositoryReference, context: GitProviderRequestContext) async throws -> Data
     func commitFile(_ change: GitFileChange, context: GitProviderRequestContext) async throws -> GitCommitResult
     func deleteFile(_ request: GitFileDeleteRequest, context: GitProviderRequestContext) async throws -> GitCommitResult
     /// Write and delete several files in one commit. Providers that can advertise `.batchCommit`.
@@ -100,6 +108,14 @@ public extension GitProvider {
 
     func listTree(_ reference: GitFileReference, context: GitProviderRequestContext) async throws -> GitList<GitDirectoryEntry> {
         throw GitPontError.unsupportedCapability("listTree")
+    }
+
+    func headCommit(repository: GitRepositoryReference, branch: String, context: GitProviderRequestContext) async throws -> String {
+        throw GitPontError.unsupportedCapability("headCommit")
+    }
+
+    func readBlob(id: String, repository: GitRepositoryReference, context: GitProviderRequestContext) async throws -> Data {
+        throw GitPontError.unsupportedCapability("readBlob")
     }
 
     func createWebhook(_ request: GitWebhookRequest, context: GitProviderRequestContext) async throws -> GitWebhook {

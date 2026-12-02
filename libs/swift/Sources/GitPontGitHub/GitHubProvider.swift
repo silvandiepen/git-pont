@@ -14,6 +14,7 @@ public struct GitHubProvider: GitProvider, GitAuthenticationProvider {
         .directoryTextRead,
         .webhooks,
         .treeList,
+        .snapshotRead,
         .directoryList,
         .branchCreate,
         .repositoryCreate,
@@ -912,7 +913,7 @@ private struct GitHubContentDTO: Decodable {
         default:
             entryType = .file
         }
-        return GitDirectoryEntry(name: name, path: path, type: entryType, size: size)
+        return GitDirectoryEntry(name: name, path: path, type: entryType, size: size, id: sha)
     }
 }
 
@@ -1338,10 +1339,48 @@ extension GitHubProvider {
             default: return nil
             }
             let path = root.isEmpty ? entry.path : "\(root)/\(entry.path)"
-            return GitDirectoryEntry(name: String(entry.path.split(separator: "/").last ?? ""), path: path, type: type, size: entry.size)
+            return GitDirectoryEntry(name: String(entry.path.split(separator: "/").last ?? ""), path: path, type: type, size: entry.size, id: entry.sha)
         }
         return GitList(items: entries, truncated: tree.truncated ?? false)
     }
+}
+
+// MARK: - Reading from one snapshot
+
+extension GitHubProvider {
+    /// The commit a branch points at: the git refs API answers with the commit id alone.
+    public func headCommit(repository: GitRepositoryReference, branch: String, context: GitProviderRequestContext) async throws -> String {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~/")
+        let encoded = branch.addingPercentEncoding(withAllowedCharacters: allowed) ?? branch
+        guard let url = URL(string: GitProviderInstance.github.apiBaseURL.absoluteString
+            + "/repos/\(repository.namespace)/\(repository.name)/git/ref/heads/\(encoded)") else {
+            throw GitPontError.unsupportedURL(branch)
+        }
+        let ref: GitHubHeadRefDTO = try await sendJSON(HTTPRequest(method: "GET", url: url, headers: try headers(for: context)))
+        return ref.object.sha
+    }
+
+    /// A blob by its id, as raw bytes (up to 100 MB). Blobs never change, so GitHub lets them be kept a day at a time.
+    public func readBlob(id: String, repository: GitRepositoryReference, context: GitProviderRequestContext) async throws -> Data {
+        let url = GitProviderInstance.github.apiBaseURL
+            .appendingPathComponent("repos")
+            .appendingPathComponent(repository.namespace)
+            .appendingPathComponent(repository.name)
+            .appendingPathComponent("git")
+            .appendingPathComponent("blobs")
+            .appendingPathComponent(id)
+        var rawHeaders = try headers(for: context)
+        rawHeaders["Accept"] = "application/vnd.github.raw+json"
+        let response = try await httpClient.send(HTTPRequest(method: "GET", url: url, headers: rawHeaders))
+        try validate(response)
+        return response.body
+    }
+}
+
+private struct GitHubHeadRefDTO: Decodable {
+    struct Object: Decodable { var sha: String }
+    var object: Object
 }
 
 private struct GitHubTreeDTO: Decodable {
@@ -1350,6 +1389,7 @@ private struct GitHubTreeDTO: Decodable {
         var mode: String?
         var type: String
         var size: Int?
+        var sha: String?
     }
     var tree: [Entry]
     var truncated: Bool?

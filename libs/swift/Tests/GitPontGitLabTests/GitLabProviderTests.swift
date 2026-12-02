@@ -617,6 +617,40 @@ struct GitLabProviderTests {
     }
 
 
+    @Test func listTreeKeepsTheObjectIds() async throws {
+        let client = RecordingHTTPClient(responses: [
+            HTTPResponse(statusCode: 200, body: Data(#"[{"id":"t1","name":"docs","path":"docs","type":"tree"},{"id":"b1","name":"a.md","path":"docs/a.md","type":"blob"}]"#.utf8))
+        ])
+        let provider = GitLabProvider(httpClient: client)
+
+        let tree = try await provider.listTree(GitFileReference(repository: repositoryReference, path: "", ref: "abc"), context: authenticatedContext)
+
+        #expect(tree.items.map(\.id) == ["t1", "b1"])
+        #expect(provider.capabilities.contains(.snapshotRead))
+    }
+
+    @Test func headCommitReadsTheBranch() async throws {
+        let client = RecordingHTTPClient(responses: [
+            HTTPResponse(statusCode: 200, body: Data(#"{"name":"feature/x","commit":{"id":"c0ffee"}}"#.utf8))
+        ])
+        let provider = GitLabProvider(httpClient: client)
+
+        let head = try await provider.headCommit(repository: repositoryReference, branch: "feature/x", context: authenticatedContext)
+
+        #expect(head == "c0ffee")
+        #expect(await client.requests.first?.url.absoluteString == "https://gitlab.com/api/v4/projects/group%2Fproject/repository/branches/feature%2Fx")
+    }
+
+    @Test func readBlobAsksForTheRawBlob() async throws {
+        let client = RecordingHTTPClient(responses: [HTTPResponse(statusCode: 200, body: Data("hello".utf8))])
+        let provider = GitLabProvider(httpClient: client)
+
+        let data = try await provider.readBlob(id: "b1", repository: repositoryReference, context: authenticatedContext)
+
+        #expect(String(decoding: data, as: UTF8.self) == "hello")
+        #expect(await client.requests.first?.url.absoluteString == "https://gitlab.com/api/v4/projects/group%2Fproject/repository/blobs/b1/raw")
+    }
+
     @Test func webURLPointsAtTheFilePage() {
         let provider = GitLabProvider(httpClient: RecordingHTTPClient(responses: []))
         let url = provider.webURL(for: GitFileReference(repository: repositoryReference, path: "docs/plan.md", ref: "main"))

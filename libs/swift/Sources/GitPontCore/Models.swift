@@ -306,12 +306,17 @@ public struct GitDirectoryEntry: Hashable, Sendable, Codable {
     public var path: String
     public var type: EntryType
     public var size: Int?
+    /// The provider's id for the object: the blob id of a file (what `readBlob` takes), the
+    /// tree id of a directory. It names the content, so it is the same for the same bytes
+    /// wherever and whenever they are read. Nil when the provider does not say.
+    public var id: String?
 
-    public init(name: String, path: String, type: EntryType, size: Int? = nil) {
+    public init(name: String, path: String, type: EntryType, size: Int? = nil, id: String? = nil) {
         self.name = name
         self.path = path
         self.type = type
         self.size = size
+        self.id = id
     }
 }
 

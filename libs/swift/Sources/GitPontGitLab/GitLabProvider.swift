@@ -6,7 +6,7 @@ import CryptoKit
 public struct GitLabProvider: GitProvider, GitAuthenticationProvider {
     public var kind: GitProviderKind { instances.first?.kind ?? .gitLabCloud }
     public let displayName = "GitLab"
-    public let capabilities: GitProviderCapabilities = [.publicFileRead, .authenticatedFileRead, .fileCommit, .fileDelete, .batchCommit, .webhooks, .treeList, .directoryList, .branchCreate, .branchDelete, .repositoryCreate, .repositoryFork, .pullRequestCreate, .gitCLICredentials, .commitHistory, .pullRequestList]
+    public let capabilities: GitProviderCapabilities = [.publicFileRead, .authenticatedFileRead, .fileCommit, .fileDelete, .batchCommit, .webhooks, .treeList, .snapshotRead, .directoryList, .branchCreate, .branchDelete, .repositoryCreate, .repositoryFork, .pullRequestCreate, .gitCLICredentials, .commitHistory, .pullRequestList]
     public let changeRequestTerm: GitChangeRequestTerm = .mergeRequest
 
     private let httpClient: any HTTPClient
@@ -831,10 +831,11 @@ private struct GitLabTreeEntryDTO: Decodable {
     var name: String
     var path: String
     var type: String
+    var id: String?
 
     var directoryEntry: GitDirectoryEntry {
         let entryType: GitDirectoryEntry.EntryType = type == "tree" ? .directory : .file
-        return GitDirectoryEntry(name: name, path: path, type: entryType, size: nil)
+        return GitDirectoryEntry(name: name, path: path, type: entryType, size: nil, id: id)
     }
 }
 
@@ -1222,6 +1223,41 @@ extension GitLabProvider {
         )
         return GitList(items: entries.map(\.directoryEntry), truncated: entries.count >= 3000)
     }
+}
+
+// MARK: - Reading from one snapshot
+
+extension GitLabProvider {
+    /// The commit a branch points at.
+    public func headCommit(repository: GitRepositoryReference, branch: String, context: GitProviderRequestContext) async throws -> String {
+        let url = repository.instance.apiBaseURL
+            .appendingPathComponent("projects")
+            .gitPontAppendingEncodedPathComponent(projectID(for: repository))
+            .appendingPathComponent("repository")
+            .appendingPathComponent("branches")
+            .gitPontAppendingEncodedPathComponent(branch.addingPercentEncoding(withAllowedCharacters: .gitLabPathAllowed) ?? branch)
+        let found: GitLabHeadBranchDTO = try await sendJSON(HTTPRequest(method: "GET", url: url, headers: try headers(for: context)))
+        return found.commit.id
+    }
+
+    /// A blob by its id, as raw bytes.
+    public func readBlob(id: String, repository: GitRepositoryReference, context: GitProviderRequestContext) async throws -> Data {
+        let url = repository.instance.apiBaseURL
+            .appendingPathComponent("projects")
+            .gitPontAppendingEncodedPathComponent(projectID(for: repository))
+            .appendingPathComponent("repository")
+            .appendingPathComponent("blobs")
+            .appendingPathComponent(id)
+            .appendingPathComponent("raw")
+        let response = try await httpClient.send(HTTPRequest(method: "GET", url: url, headers: try headers(for: context)))
+        try validate(response)
+        return response.body
+    }
+}
+
+private struct GitLabHeadBranchDTO: Decodable {
+    struct Commit: Decodable { var id: String }
+    var commit: Commit
 }
 
 // MARK: - Browser links
