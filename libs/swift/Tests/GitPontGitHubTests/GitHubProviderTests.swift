@@ -925,6 +925,51 @@ struct GitHubProviderTests {
     }
 
 
+    @Test func listTreeKeepsTheObjectIds() async throws {
+        let client = RecordingHTTPClient(responses: [
+            HTTPResponse(statusCode: 200, body: Data(#"{"tree":[{"path":"a","mode":"040000","type":"tree","sha":"t1"},{"path":"a/b.md","mode":"100644","type":"blob","size":3,"sha":"b1"}],"truncated":false}"#.utf8))
+        ])
+        let provider = GitHubProvider(httpClient: client)
+
+        let tree = try await provider.listTree(GitFileReference(repository: repositoryReference, path: "", ref: "0123abc"), context: authenticatedContext)
+
+        #expect(tree.items.map(\.id) == ["t1", "b1"])
+        #expect(provider.capabilities.contains(.snapshotRead))
+    }
+
+    @Test func headCommitReadsTheBranchRef() async throws {
+        let client = RecordingHTTPClient(responses: [
+            HTTPResponse(statusCode: 200, body: Data(#"{"ref":"refs/heads/feature/x","object":{"sha":"c0ffee","type":"commit"}}"#.utf8))
+        ])
+        let provider = GitHubProvider(httpClient: client)
+
+        let head = try await provider.headCommit(repository: repositoryReference, branch: "feature/x", context: authenticatedContext)
+
+        #expect(head == "c0ffee")
+        let requests = await client.requests
+        #expect(requests.count == 1)
+        #expect(requests[0].url.absoluteString == "https://api.github.com/repos/owner/repo/git/ref/heads/feature/x")
+    }
+
+    @Test func readBlobAsksForRawBytesById() async throws {
+        let client = RecordingHTTPClient(responses: [HTTPResponse(statusCode: 200, body: Data("hello".utf8))])
+        let provider = GitHubProvider(httpClient: client)
+
+        let data = try await provider.readBlob(id: "b1", repository: repositoryReference, context: authenticatedContext)
+
+        #expect(String(decoding: data, as: UTF8.self) == "hello")
+        let request = await client.requests.first
+        #expect(request?.url.absoluteString == "https://api.github.com/repos/owner/repo/git/blobs/b1")
+        #expect(request?.headers["Accept"] == "application/vnd.github.raw+json")
+    }
+
+    @Test func readBlobOfAnUnknownIdIsNotFound() async throws {
+        let provider = GitHubProvider(httpClient: RecordingHTTPClient(responses: [HTTPResponse(statusCode: 404)]))
+        await #expect(throws: GitPontError.self) {
+            _ = try await provider.readBlob(id: "gone", repository: repositoryReference, context: authenticatedContext)
+        }
+    }
+
     @Test func webURLPointsAtTheFilePage() {
         let provider = GitHubProvider(httpClient: MockHTTPClient())
         let url = provider.webURL(for: GitFileReference(repository: repositoryReference, path: "docs/My Plan.md", ref: "feature/x"))

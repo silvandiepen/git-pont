@@ -111,6 +111,30 @@ public final class GitPont: Sendable {
         }
     }
 
+    /// The commit a branch points at now. Throws `unsupportedCapability` for a provider without `.snapshotRead`.
+    public func headCommit(repository: GitRepositoryReference, branch: String) async throws -> String {
+        let provider = try provider(for: repository.instance)
+        guard provider.capabilities.contains(.snapshotRead) else {
+            throw GitPontError.unsupportedCapability("headCommit")
+        }
+        let context = try await optionalContext(for: repository.instance)
+        return try await retryingAuthentication(provider: provider, context: context) {
+            try await provider.headCommit(repository: repository, branch: branch, context: $0)
+        }
+    }
+
+    /// A file's bytes by blob id. Throws `unsupportedCapability` for a provider without `.snapshotRead`.
+    public func readBlob(id: String, repository: GitRepositoryReference) async throws -> Data {
+        let provider = try provider(for: repository.instance)
+        guard provider.capabilities.contains(.snapshotRead) else {
+            throw GitPontError.unsupportedCapability("readBlob")
+        }
+        let context = try await optionalContext(for: repository.instance)
+        return try await retryingAuthentication(provider: provider, context: context) {
+            try await provider.readBlob(id: id, repository: repository, context: $0)
+        }
+    }
+
     public func listDirectory(_ reference: GitFileReference) async throws -> GitList<GitDirectoryEntry> {
         let provider = try provider(for: reference.repository.instance)
         let context = try await optionalContext(for: reference.repository.instance)
